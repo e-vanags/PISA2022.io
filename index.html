@@ -1,0 +1,795 @@
+<!DOCTYPE html>
+<html lang="lv">
+<head>
+<meta charset="UTF-8">
+<title>BN DAG: PISA 2022 Latvija</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: 'Segoe UI', system-ui, sans-serif; background: #f8f9fa; }
+
+  .controls {
+    position: fixed; top: 0; left: 0; right: 0; z-index: 10;
+    background: white; padding: 12px 24px; box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+    display: flex; align-items: center; gap: 16px;
+  }
+  .controls h1 { font-size: 16px; color: #2c3e50; }
+  .controls button {
+    padding: 6px 16px; border: 2px solid #3498db; border-radius: 6px;
+    background: white; color: #3498db; font-size: 13px; cursor: pointer;
+    font-weight: 600; transition: all 0.2s;
+  }
+  .controls button.active { background: #3498db; color: white; }
+  .controls button:hover { opacity: 0.85; }
+
+  .legend {
+    position: fixed; bottom: 12px; left: 12px; z-index: 10;
+    background: white; padding: 12px 16px; border-radius: 8px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.1); font-size: 12px;
+  }
+  .legend-item { display: flex; align-items: center; gap: 8px; margin: 5px 0; }
+  .legend-color { width: 16px; height: 16px; border-radius: 3px; flex-shrink: 0; }
+
+  .edge-legend {
+    position: fixed; bottom: 12px; right: 12px; z-index: 10;
+    background: white; padding: 12px 16px; border-radius: 8px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.1); font-size: 12px;
+  }
+
+  .info-legend {
+    position: fixed; top: 56px; right: 12px; z-index: 10;
+    background: white; padding: 14px 16px; border-radius: 8px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.1); font-size: 11px;
+    max-width: 310px; line-height: 1.45; color: #555;
+    max-height: calc(100vh - 80px); overflow-y: auto;
+  }
+  .info-legend b { color: #2c3e50; }
+
+  svg { display: block; margin: 0 auto; padding-top: 56px; }
+
+  .node { cursor: pointer; }
+  .node .shape { transition: stroke-width 0.3s; }
+  .node:hover .shape { stroke: #2c3e50; stroke-width: 3; }
+  .node text { pointer-events: none; }
+
+  .edge { transition: opacity 0.3s; }
+  .edge.dimmed { opacity: 0.08; }
+  .node.dimmed .shape { opacity: 0.2; }
+  .node.dimmed text { opacity: 0.2; }
+
+  .tooltip {
+    position: fixed; background: #2c3e50; color: white; padding: 8px 12px;
+    border-radius: 6px; font-size: 12px; pointer-events: none;
+    display: none; z-index: 20; max-width: 280px; line-height: 1.4;
+  }
+</style>
+</head>
+<body>
+
+<div class="controls">
+  <h1>BN DAG: PISA 2022 Latvija</h1>
+  <button id="btn-full" class="active" onclick="setView('full')">Pilnais DAG</button>
+  <button id="btn-simple" onclick="setView('simple')">Tikai uz iznākumiem</button>
+  <button id="btn-math" onclick="setView('math')">Tikai PV1MATH</button>
+  <span style="border-left:2px solid #ddd; height:24px; margin:0 8px;"></span>
+  <button id="btn-noread" onclick="toggleNoRead()" style="border-color:#E67E22; color:#E67E22;">Bez lasītprasmes</button>
+  <span style="color:#888; font-size:12px; margin-left:auto;">Klikšķini uz mezgla, lai izceltu tā savienojumus</span>
+</div>
+
+<div class="legend">
+  <div style="font-weight:600; margin-bottom:6px;">Mainīgo grupas</div>
+  <div class="legend-item"><div class="legend-color" style="background:#3498DB;"></div> <span>SES (sociālekonomiskie)</span></div>
+  <div class="legend-item"><div class="legend-color" style="background:#E74C3C; border-radius:50%;"></div> <span>Attieksme</span></div>
+  <div class="legend-item"><div class="legend-color" style="background:#27AE60; border-radius:8px;"></div> <span>Vecāki</span></div>
+  <div class="legend-item"><div class="legend-color" style="background:#E67E22; transform:rotate(45deg); border-radius:2px; width:13px; height:13px;"></div> <span>Mācības</span></div>
+  <div class="legend-item"><div class="legend-color" style="background:#8E44AD; clip-path:polygon(25% 0%,75% 0%,100% 50%,75% 100%,25% 100%,0% 50%);"></div> <span>Tehnoloģijas</span></div>
+  <div class="legend-item"><div class="legend-color" style="background:#16A085; border:2px dashed #138D75;"></div> <span>Skola</span></div>
+  <div class="legend-item"><div class="legend-color" style="background:#F39C12; border-radius:50%; width:18px; height:18px;"></div> <span>Iznākumi</span></div>
+</div>
+
+<div class="edge-legend">
+  <div style="font-weight:600; margin-bottom:6px;">Bultiņu veidi</div>
+  <div style="font-size:11px; color:#666; margin-bottom:6px;">Tumšās = pozitīva saistība<br>Sarkanās = negatīva saistība</div>
+  <div class="legend-item">
+    <span style="display:inline-block; width:40px; height:3px; background:#2c3e50; position:relative; margin-right:4px;"><span style="position:absolute; right:-6px; top:-4px; width:0; height:0; border-left:8px solid #2c3e50; border-top:5px solid transparent; border-bottom:5px solid transparent;"></span></span>
+    <span>Stiprs pozitīvs (β > 0.10)</span>
+  </div>
+  <div class="legend-item">
+    <span style="display:inline-block; width:40px; height:1.5px; background:#5a7a8a; position:relative; margin-right:4px;"><span style="position:absolute; right:-6px; top:-4px; width:0; height:0; border-left:7px solid #5a7a8a; border-top:4px solid transparent; border-bottom:4px solid transparent;"></span></span>
+    <span>Vājš pozitīvs</span>
+  </div>
+  <div class="legend-item">
+    <span style="display:inline-block; width:40px; height:2.5px; background:#e74c3c; position:relative; margin-right:4px;"><span style="position:absolute; right:-6px; top:-4px; width:0; height:0; border-left:8px solid #e74c3c; border-top:5px solid transparent; border-bottom:5px solid transparent;"></span></span>
+    <span>Negatīvs efekts</span>
+  </div>
+  <div class="legend-item">
+    <span style="display:inline-block; width:40px; height:0; border-top:2px dashed #e74c3c; position:relative; margin-right:4px;"><span style="position:absolute; right:-6px; top:-5px; width:0; height:0; border-left:7px solid #e74c3c; border-top:4px solid transparent; border-bottom:4px solid transparent; opacity:0.5;"></span></span>
+    <span>Iespējama abpusēja iedarbība</span>
+  </div>
+  <div class="legend-item">
+    <span style="display:inline-block; width:40px; height:1.3px; background:#95a5a6; position:relative; margin-right:4px;"><span style="position:absolute; right:-6px; top:-3px; width:0; height:0; border-left:6px solid #95a5a6; border-top:3px solid transparent; border-bottom:3px solid transparent;"></span></span>
+    <span>Vispārēja pozitīva saistība</span>
+  </div>
+  <div class="legend-item">
+    <span style="display:inline-block; width:40px; height:2px; background:#2980b9; position:relative; margin-right:4px;"><span style="position:absolute; right:-6px; top:-3.5px; width:0; height:0; border-left:7px solid #2980b9; border-top:4px solid transparent; border-bottom:4px solid transparent;"></span></span>
+    <span>Uz lasītprasmi</span>
+  </div>
+</div>
+
+<div class="info-legend">
+  <div style="font-weight:600; margin-bottom:8px; color:#2c3e50; font-size:13px;">Tooltip skaidrojumi</div>
+  <p style="margin:0 0 8px 0;"><b>BN→MATH β</b> = standartizētais regresijas koeficients no Beiza tīkla (BN) vadītā SEM modeļa, kur šis mainīgais ir tiešais PV1MATH prognozētājs. Piem., β=0.134 nozīmē: palielinot prognozētāju par 1 SD, PV1MATH pieaug par 0.134 SD.</p>
+  <p style="margin:0 0 8px 0;"><b>Teor.→MATH β</b> = tas pats, bet no teorētiskā (manuāli specificētā) SEM modeļa. Parādās tiem mainīgajiem, kuriem BN neatrada tiešu ceļu uz MATH, bet teorētiskais modelis to iekļāva.</p>
+  <p style="margin:0 0 8px 0;"><b>LASSO β</b> = koeficients no lessSEM LASSO regularizācijas. Parādās mainīgajiem, kuri nebija tiešie BN→MATH prognozētāji, bet tika iekļauti LASSO pilnajā modelī.</p>
+  <p style="margin:0 0 8px 0;"><b>SHAP: #1 (7.26)</b> = Random Forest SHAP nozīmības rangs un vidējā |SHAP| vērtība. #1 = visnozīmīgākais prognozētājs.</p>
+  <p style="margin:0 0 8px 0;"><b>Mediācija</b> = cik % no kopējā efekta iet caur katru starpnieku (piem., HOMEPOS efekts 53% caur lasītprasmi).</p>
+  <p style="margin:0 0 8px 0;"><b>Supresora efekts</b> = bivariatīvi korelācija ar MATH ir pozitīva, bet SEM koeficients ir negatīvs (jo citi prognozētāji jau pārklāj kopīgo variantu).</p>
+  <p style="margin:0 0 0 0;"><b>Atvasinātais indekss</b> = PISA izveidots kompozītais rādītājs no vairākiem anketas jautājumiem (nevis viens konkrēts jautājums).</p>
+</div>
+
+<div class="tooltip" id="tooltip"></div>
+
+<svg id="dag" width="1120" height="850" viewBox="0 0 1120 850">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 6" refX="10" refY="3" markerWidth="8" markerHeight="6" orient="auto">
+      <path d="M0,0 L10,3 L0,6 Z" fill="#7f8c8d"/>
+    </marker>
+    <marker id="arrow-strong" viewBox="0 0 10 6" refX="10" refY="3" markerWidth="8" markerHeight="6" orient="auto">
+      <path d="M0,0 L10,3 L0,6 Z" fill="#2c3e50"/>
+    </marker>
+    <marker id="arrow-neg" viewBox="0 0 10 6" refX="10" refY="3" markerWidth="8" markerHeight="6" orient="auto">
+      <path d="M0,0 L10,3 L0,6 Z" fill="#e74c3c"/>
+    </marker>
+    <marker id="arrow-circ" viewBox="0 0 10 6" refX="10" refY="3" markerWidth="7" markerHeight="5" orient="auto">
+      <path d="M0,0 L10,3 L0,6 Z" fill="#e74c3c" opacity="0.5"/>
+    </marker>
+    <marker id="arrow-read" viewBox="0 0 10 6" refX="10" refY="3" markerWidth="8" markerHeight="6" orient="auto">
+      <path d="M0,0 L10,3 L0,6 Z" fill="#2980b9"/>
+    </marker>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-opacity="0.15"/>
+    </filter>
+  </defs>
+  <g id="edges-layer"></g>
+  <g id="nodes-layer"></g>
+</svg>
+
+<script>
+// Shape configuration per group
+const shapeConfig = {
+  "SES":          { type: "rect",      rx: 4 },
+  "Attieksme":    { type: "ellipse" },
+  "Vecāki":       { type: "roundrect", rx: 16 },
+  "Mācības":      { type: "diamond" },
+  "Tehnoloģijas": { type: "hexagon" },
+  "Skola":        { type: "dashrect",  rx: 5 },
+  "Iznākumi":     { type: "circle" }
+};
+
+// Nodes with corrected labels and compact layout
+const nodes = [
+  // SES (top row) — rectangles
+  { id: "HOMEPOS", label: "Mājas\nresursi", x: 120, y: 75, r: 50, group: "SES", color: "#3498DB" },
+  { id: "HISEI", label: "Vecāku\nprofesija", x: 300, y: 75, r: 48, group: "SES", color: "#3498DB" },
+  { id: "ST006Q03JA", label: "Mātes\nizglītība", x: 480, y: 75, r: 46, group: "SES", color: "#3498DB" },
+  { id: "ST256Q03JA", label: "Grāmat.\ndaudz.m.", x: 650, y: 75, r: 44, group: "SES", color: "#3498DB" },
+  // Skola (top right) — dashed rectangles
+  { id: "NEGSCLIM", label: "Negatīvais\nklimats", x: 840, y: 75, r: 44, group: "Skola", color: "#16A085" },
+  { id: "DISCLIM", label: "Disciplīnas\nklimats", x: 750, y: 200, r: 44, group: "Skola", color: "#16A085" },
+  // Vecāki — rounded rectangles
+  { id: "PQMCAR", label: "Vecāk.uzsk.\npar mat.", x: 640, y: 285, r: 48, group: "Vecāki", color: "#27AE60" },
+  // Attieksme (middle) — ellipses
+  { id: "MATHEFF", label: "Pašefektiv.\nmat.", x: 225, y: 330, r: 52, group: "Attieksme", color: "#E74C3C" },
+  { id: "ST268Q04JA", label: "Mat. ir\nviegla", x: 430, y: 330, r: 50, group: "Attieksme", color: "#E74C3C" },
+  { id: "ANXMAT", label: "Trauksme\nmat.", x: 80, y: 430, r: 46, group: "Attieksme", color: "#E74C3C" },
+  // Tehnoloģijas (right) — hexagons
+  { id: "IC173Q04JA", label: "IKT\ndatorzin.", x: 920, y: 340, r: 44, group: "Tehnoloģijas", color: "#8E44AD" },
+  { id: "ICTWKDY", label: "Ekrānlaiks\nd.dien.", x: 1000, y: 200, r: 42, group: "Tehnoloģijas", color: "#8E44AD" },
+  // Mācības (lower middle) — diamonds
+  { id: "ST290Q09WA", label: "Pārliec.par\nzin.mat.", x: 90, y: 565, r: 40, group: "Mācības", color: "#E67E22" },
+  { id: "FAMCON", label: "Mat.jēdz.\npazīš.", x: 275, y: 520, r: 44, group: "Mācības", color: "#E67E22" },
+  { id: "ST272Q01JA", label: "Mat.māc.\nkval.", x: 480, y: 490, r: 44, group: "Mācības", color: "#E67E22" },
+  { id: "ST294Q03JA", label: "Rīta\npienāk.m.", x: 770, y: 490, r: 40, group: "Mācības", color: "#E67E22" },
+  // Iznākumi (bottom) — circles
+  { id: "PV1MATH", label: "MATEMĀTIKA", x: 370, y: 720, r: 68, group: "Iznākumi", color: "#F39C12" },
+  { id: "PV1READ", label: "LASĪTPRASME", x: 730, y: 720, r: 60, group: "Iznākumi", color: "#F39C12" },
+];
+
+// All BN DAG edges with metadata
+const allEdges = [
+  // MATHEFF parents
+  { from: "HOMEPOS", to: "MATHEFF", type: "normal" },
+  { from: "ST006Q03JA", to: "MATHEFF", type: "normal" },
+  { from: "DISCLIM", to: "MATHEFF", type: "normal" },
+  // ST268Q04JA parents
+  { from: "MATHEFF", to: "ST268Q04JA", type: "normal" },
+  { from: "ST006Q03JA", to: "ST268Q04JA", type: "normal" },
+  // ANXMAT parents
+  { from: "MATHEFF", to: "ANXMAT", type: "normal" },
+  { from: "ST268Q04JA", to: "ANXMAT", type: "normal" },
+  { from: "ICTWKDY", to: "ANXMAT", type: "normal" },
+  { from: "DISCLIM", to: "ANXMAT", type: "normal" },
+  { from: "PV1READ", to: "ANXMAT", type: "circular" },
+  // HISEI
+  { from: "HOMEPOS", to: "HISEI", type: "normal" },
+  // ST006Q03JA
+  { from: "HOMEPOS", to: "ST006Q03JA", type: "normal" },
+  { from: "HISEI", to: "ST006Q03JA", type: "normal" },
+  // ST256Q03JA
+  { from: "HOMEPOS", to: "ST256Q03JA", type: "normal" },
+  { from: "HISEI", to: "ST256Q03JA", type: "normal" },
+  { from: "ST006Q03JA", to: "ST256Q03JA", type: "normal" },
+  // PQMCAR
+  { from: "MATHEFF", to: "PQMCAR", type: "normal" },
+  { from: "ST268Q04JA", to: "PQMCAR", type: "normal" },
+  { from: "ANXMAT", to: "PQMCAR", type: "normal" },
+  { from: "HISEI", to: "PQMCAR", type: "normal" },
+  { from: "ST006Q03JA", to: "PQMCAR", type: "normal" },
+  // ST294Q03JA (has circulars)
+  { from: "HOMEPOS", to: "ST294Q03JA", type: "normal" },
+  { from: "ST256Q03JA", to: "ST294Q03JA", type: "normal" },
+  { from: "ST272Q01JA", to: "ST294Q03JA", type: "normal" },
+  { from: "PV1MATH", to: "ST294Q03JA", type: "circular" },
+  { from: "PV1READ", to: "ST294Q03JA", type: "circular" },
+  // ST272Q01JA
+  { from: "MATHEFF", to: "ST272Q01JA", type: "normal" },
+  { from: "ST268Q04JA", to: "ST272Q01JA", type: "normal" },
+  { from: "ANXMAT", to: "ST272Q01JA", type: "normal" },
+  { from: "PQMCAR", to: "ST272Q01JA", type: "normal" },
+  { from: "ST290Q09WA", to: "ST272Q01JA", type: "normal" },
+  { from: "DISCLIM", to: "ST272Q01JA", type: "normal" },
+  { from: "PV1MATH", to: "ST272Q01JA", type: "circular" },
+  // FAMCON
+  { from: "MATHEFF", to: "FAMCON", type: "normal" },
+  { from: "ST268Q04JA", to: "FAMCON", type: "normal" },
+  { from: "HOMEPOS", to: "FAMCON", type: "normal" },
+  { from: "ST272Q01JA", to: "FAMCON", type: "normal" },
+  { from: "DISCLIM", to: "FAMCON", type: "normal" },
+  { from: "PV1MATH", to: "FAMCON", type: "circular" },
+  // ST290Q09WA
+  { from: "MATHEFF", to: "ST290Q09WA", type: "normal" },
+  { from: "PV1READ", to: "ST290Q09WA", type: "circular" },
+  // IC173Q04JA
+  { from: "MATHEFF", to: "IC173Q04JA", type: "normal" },
+  { from: "ST256Q03JA", to: "IC173Q04JA", type: "normal" },
+  { from: "FAMCON", to: "IC173Q04JA", type: "normal" },
+  { from: "ICTWKDY", to: "IC173Q04JA", type: "normal" },
+  { from: "NEGSCLIM", to: "IC173Q04JA", type: "normal" },
+  { from: "PV1MATH", to: "IC173Q04JA", type: "circular" },
+  { from: "PV1READ", to: "IC173Q04JA", type: "circular" },
+  // ICTWKDY
+  { from: "HOMEPOS", to: "ICTWKDY", type: "normal" },
+  { from: "DISCLIM", to: "ICTWKDY", type: "normal" },
+  { from: "PV1READ", to: "ICTWKDY", type: "circular" },
+  // DISCLIM
+  { from: "NEGSCLIM", to: "DISCLIM", type: "normal" },
+  // NEGSCLIM
+  { from: "HISEI", to: "NEGSCLIM", type: "normal" },
+  // PV1MATH (direct predictors with SEM betas)
+  { from: "MATHEFF", to: "PV1MATH", type: "to_math", beta: 0.119 },
+  { from: "ST268Q04JA", to: "PV1MATH", type: "to_math", beta: 0.134 },
+  { from: "HOMEPOS", to: "PV1MATH", type: "to_math", beta: 0.050 },
+  { from: "HISEI", to: "PV1MATH", type: "to_math", beta: 0.016 },
+  { from: "ST006Q03JA", to: "PV1MATH", type: "to_math", beta: -0.006 },
+  { from: "ST256Q03JA", to: "PV1MATH", type: "to_math", beta: 0.016 },
+  { from: "PQMCAR", to: "PV1MATH", type: "to_math", beta: 0.115 },
+  { from: "DISCLIM", to: "PV1MATH", type: "to_math", beta: 0.009 },
+  { from: "NEGSCLIM", to: "PV1MATH", type: "to_math", beta: -0.018 },
+  { from: "PV1READ", to: "PV1MATH", type: "to_math", beta: 0.649 },
+  // PV1READ
+  { from: "ST268Q04JA", to: "PV1READ", type: "to_read" },
+  { from: "HOMEPOS", to: "PV1READ", type: "to_read" },
+  { from: "HISEI", to: "PV1READ", type: "to_read" },
+  { from: "ST006Q03JA", to: "PV1READ", type: "to_read" },
+  { from: "ST256Q03JA", to: "PV1READ", type: "to_read" },
+  { from: "DISCLIM", to: "PV1READ", type: "to_read" },
+];
+
+const nodeMap = {};
+nodes.forEach(n => nodeMap[n.id] = n);
+
+const tooltip = document.getElementById('tooltip');
+let currentView = 'full';
+let selectedNode = null;
+let highlightMode = 0; // 0=none, 1=outgoing only, 2=outgoing+incoming
+let noReadMode = false;
+
+// LASSO coefficients for model WITHOUT PV1READ (all 16 direct predictors)
+const lassoEdges = [
+  { from: "MATHEFF", to: "PV1MATH", type: "to_math", beta: 0.180 },
+  { from: "ST268Q04JA", to: "PV1MATH", type: "to_math", beta: 0.104 },
+  { from: "HOMEPOS", to: "PV1MATH", type: "to_math", beta: 0.122 },
+  { from: "HISEI", to: "PV1MATH", type: "to_math", beta: 0.071 },
+  { from: "ST006Q03JA", to: "PV1MATH", type: "to_math", beta: -0.070 },
+  { from: "ST256Q03JA", to: "PV1MATH", type: "to_math", beta: 0.064 },
+  { from: "PQMCAR", to: "PV1MATH", type: "to_math", beta: 0.156 },
+  { from: "DISCLIM", to: "PV1MATH", type: "to_math", beta: 0.018 },
+  { from: "NEGSCLIM", to: "PV1MATH", type: "to_math", beta: -0.046 },
+  { from: "ANXMAT", to: "PV1MATH", type: "to_math", beta: -0.070 },
+  { from: "ICTWKDY", to: "PV1MATH", type: "to_math", beta: -0.129 },
+  { from: "IC173Q04JA", to: "PV1MATH", type: "to_math", beta: 0.126 },
+  { from: "ST294Q03JA", to: "PV1MATH", type: "to_math", beta: -0.192 },
+  { from: "FAMCON", to: "PV1MATH", type: "to_math", beta: 0.058 },
+  { from: "ST272Q01JA", to: "PV1MATH", type: "to_math", beta: 0.057 },
+  { from: "ST290Q09WA", to: "PV1MATH", type: "to_math", beta: 0.017 },
+];
+
+// Variable descriptions for tooltip
+const varDesc = {
+  MATHEFF: "MATHEFF: Pašefektivitāte matemātikā (formālā un lietišķā)\nAnketa: \"Cik pārliecināts(-a) tu esi, risinot šos uzdevumus?\"\nSHAP: #1 (7.26) | BN→MATH β=0.119",
+  ST268Q04JA: "ST268Q04JA: \"Matemātika man viegli padodas.\"\nAnketa: Cik lielā mērā piekrīti vai nepiekrīti? (4 pakāpju skala)\nSHAP: #2 (5.25) | BN→MATH β=0.134",
+  ANXMAT: "ANXMAT: Trauksme matemātikā\nAnketa: \"Es uztraucos, ka man matemātikā būs grūti\" u.c.\nSHAP: #3 (4.93) | Teor.→MATH β=−0.074",
+  HOMEPOS: "HOMEPOS: Mājsaimniecības resursi\nAtvasinātais indekss: materiālā labklājība, īpašumi mājās\nSHAP: #8 (3.46) | BN→MATH β=0.050\nMediācija: 53% caur READ, 10% caur MATHEFF",
+  HISEI: "HISEI: Vecāku augstākais profesionālais statuss\nAtvasinātais indekss: augstākā vecāku profesijas ISCO klasifikācija\nBN→MATH β=0.016 (p=0.061)",
+  ST006Q03JA: "ST006Q03JA: Mātes izglītība\nAnketa: \"Kāds ir augstākais mātes izglītības līmenis?\"\nSupresora efekts: bivariatīvi pozitīvs, SEM negatīvs",
+  ST256Q03JA: "ST256Q03JA: Mūsdienu literatūras daudzums mājās\nAnketa: \"Cik daudz šādu grāmatu veidu ir tavās mājās? — Mūsdienu literatūra\"\nBN→MATH β=0.016 (p=0.056)",
+  PQMCAR: "PQMCAR: Vecāku uzskati par matemātikas karjeru\nVecāku anketa: sarunas par matemātikas nozīmi karjerā\nBN→MATH β=0.115 (p<0.001)",
+  ST294Q03JA: "ST294Q03JA: Pienākumi pirms skolas\nAnketa: \"Cik dienās nedēļā pirms skolas: Strādāju mājās vai rūpējos par ģimenes locekļiem\"\nLASSO: β=−0.192 (lielākais negatīvais!)",
+  ST272Q01JA: "ST272Q01JA: Matemātikas mācīšanas kvalitāte\nAnketa: \"Novērtē matemātikas mācīšanas kvalitāti skalā no 1 līdz 10\"\nTeor.→MATH β=0.022",
+  FAMCON: "FAMCON: Matemātikas jēdzienu pazīšana\nAnketa: \"Cik labi tu pazīsti šos matemātikas jēdzienus?\"\nTeor.→MATH β=0.015 (p=0.076)",
+  ST290Q09WA: "ST290Q09WA: Pārliecība par zināšanām matemātikā\nAnketa: \"Cik pārliecināts(-a) esi: Atrisināt vienādojumu, piem., 3x+5=17\"\nLASSO: β=0.017 (mazākais efekts)",
+  IC173Q04JA: "IC173Q04JA: IKT lietošana datorzinībās\nAnketa: \"Cik bieži izmanto digitālos resursus: Informātikas vai datorikas stundās\"\nSHAP: #5 (4.35) | Teor.→MATH β=0.041",
+  ICTWKDY: "ICTWKDY: Ekrānlaiks darba dienās\nAnketa: \"Cik stundas dienā tu lieto digitālās ierīces ārpus skolas darba dienās?\"\nTeor.→MATH β=−0.037",
+  DISCLIM: "DISCLIM: Disciplīnas klimats klasē\nAtvasinātais indekss: kārtība un disciplīna matemātikas stundās\nBN→MATH β=0.009 (p=0.247, nav nozīmīgs)\nBet nozīmīgs uz READ: β=0.107",
+  NEGSCLIM: "NEGSCLIM: Negatīvais skolas klimats\nAtvasinātais indekss: bulings, naidīga vide, drošības trūkums\nBN→MATH β=−0.018 (p=0.020)",
+  PV1MATH: "PV1MATH: PISA matemātikas sniegums\nPirmā ticamā vērtība (plausible value)\nR²=0.666 (BN modelis) | CFI=0.929, RMSEA=0.055",
+  PV1READ: "PV1READ: PISA lasītprasmes sniegums\nPirmā ticamā vērtība (plausible value)\nDominējošais MATH prognozētājs: β=0.649 | r=0.789",
+};
+
+// Tooltip with mode-aware text for PV1MATH
+const varDescNoRead = {
+  PV1MATH: "PV1MATH: PISA matemātikas sniegums\nModelis bez lasītprasmes (LASSO, 16 prognozētāji)\nKoeficienti ir tiešie efekti bez READ starpniecības",
+};
+
+function getTooltip(id) {
+  if (noReadMode && varDescNoRead[id]) return varDescNoRead[id];
+  return varDesc[id] || id;
+}
+
+// Shape dimension helpers
+function getShapeDims(node) {
+  const cfg = shapeConfig[node.group];
+  const r = node.r;
+  switch (cfg.type) {
+    case "circle":
+      return { type: "circle", r: r };
+    case "rect":
+    case "dashrect":
+      return { type: cfg.type, hw: r * 1.15, hh: r * 0.78, rx: cfg.rx || 0 };
+    case "roundrect":
+      return { type: "roundrect", hw: r * 1.12, hh: r * 0.75, rx: cfg.rx || 14 };
+    case "ellipse":
+      return { type: "ellipse", rx: r * 1.25, ry: r * 0.85 };
+    case "diamond":
+      return { type: "diamond", hw: r * 1.35, hh: r * 1.0 };
+    case "hexagon":
+      return { type: "hexagon", r: r * 1.1 };
+  }
+  return { type: "circle", r: r };
+}
+
+// Boundary radius at angle (for edge path calculation)
+function getShapeBoundaryR(node, angle) {
+  const dims = getShapeDims(node);
+  const cosA = Math.cos(angle);
+  const sinA = Math.sin(angle);
+  const absCos = Math.abs(cosA);
+  const absSin = Math.abs(sinA);
+
+  switch (dims.type) {
+    case "circle":
+      return dims.r;
+    case "rect":
+    case "dashrect":
+    case "roundrect": {
+      if (absCos < 0.001) return dims.hh;
+      if (absSin < 0.001) return dims.hw;
+      return Math.min(dims.hw / absCos, dims.hh / absSin);
+    }
+    case "ellipse": {
+      return (dims.rx * dims.ry) / Math.sqrt((dims.ry * cosA) ** 2 + (dims.rx * sinA) ** 2);
+    }
+    case "diamond": {
+      if (absCos < 0.001) return dims.hh;
+      if (absSin < 0.001) return dims.hw;
+      return 1 / (absCos / dims.hw + absSin / dims.hh);
+    }
+    case "hexagon": {
+      // Hexagon with flat top: approximate with 6-sided boundary
+      const hr = dims.r;
+      // Normalize angle to [0, 2π)
+      let a = ((angle % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+      // For a flat-top hexagon, the boundary varies between r and r*cos(30°)
+      const sector = Math.floor(a / (Math.PI / 3));
+      const sectorAngle = a - sector * (Math.PI / 3) - Math.PI / 6;
+      return hr * Math.cos(Math.PI / 6) / Math.cos(sectorAngle);
+    }
+  }
+  return node.r;
+}
+
+function getEdgeStyle(edge) {
+  if (edge.type === 'circular') return { color: '#e74c3c', width: 2, dash: '6,4', marker: 'arrow-circ', opacity: 0.55 };
+  if (edge.type === 'to_math') {
+    const b = edge.beta || 0;
+    if (b < 0) return { color: '#e74c3c', width: Math.max(2, Math.abs(b) * 14), dash: '', marker: 'arrow-neg', opacity: 0.85 };
+    if (Math.abs(b) > 0.10) return { color: '#2c3e50', width: Math.max(2.5, b * 14), dash: '', marker: 'arrow-strong', opacity: 0.9 };
+    return { color: '#5a7a8a', width: Math.max(1.5, b * 14), dash: '', marker: 'arrow', opacity: 0.7 };
+  }
+  if (edge.type === 'to_read') return { color: '#2980b9', width: 2, dash: '', marker: 'arrow-read', opacity: 0.7 };
+  // General (non-outcome) edges: more visible
+  return { color: '#95a5a6', width: 1.3, dash: '', marker: 'arrow', opacity: 0.5 };
+}
+
+// Get the active edge set (switches between BN and LASSO edges for PV1MATH)
+function getActiveEdges() {
+  if (!noReadMode) return allEdges;
+  // Replace to_math and to_read edges with LASSO edges, remove PV1READ connections
+  const nonMathEdges = allEdges.filter(e =>
+    e.type !== 'to_math' && e.type !== 'to_read' &&
+    e.from !== 'PV1READ' && e.to !== 'PV1READ'
+  );
+  return nonMathEdges.concat(lassoEdges);
+}
+
+function isEdgeVisible(edge) {
+  if (currentView === 'full') return true;
+  if (currentView === 'simple') return edge.type === 'to_math' || edge.type === 'to_read';
+  if (currentView === 'math') return edge.type === 'to_math';
+  return true;
+}
+
+function calcEdgePath(edge) {
+  const from = nodeMap[edge.from];
+  const to = nodeMap[edge.to];
+  if (!from || !to) return '';
+
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const dist = Math.sqrt(dx * dx + dy * dy);
+  if (dist < 1) return '';
+
+  // Angle from source to target
+  const angle = Math.atan2(dy, dx);
+
+  // Boundary distances
+  const rFrom = getShapeBoundaryR(from, angle) + 2;
+  const rTo = getShapeBoundaryR(to, angle + Math.PI) + 6;
+
+  const ux = dx / dist;
+  const uy = dy / dist;
+
+  const x1 = from.x + ux * rFrom;
+  const y1 = from.y + uy * rFrom;
+  const x2 = to.x - ux * rTo;
+  const y2 = to.y - uy * rTo;
+
+  // Curve: perpendicular offset
+  const curve = dist * 0.10;
+  const mx = (x1 + x2) / 2 - uy * curve;
+  const my = (y1 + y2) / 2 + ux * curve;
+
+  return `M${x1},${y1} Q${mx},${my} ${x2},${y2}`;
+}
+
+// Draw SVG shape for a node
+function drawShape(g, node) {
+  const dims = getShapeDims(node);
+  let el;
+
+  switch (dims.type) {
+    case "circle":
+      el = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      el.setAttribute('r', dims.r);
+      el.setAttribute('fill', node.color);
+      el.setAttribute('stroke', darkenColor(node.color, 0.15));
+      el.setAttribute('stroke-width', '2');
+      break;
+
+    case "rect":
+    case "dashrect":
+      el = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+      el.setAttribute('x', -dims.hw);
+      el.setAttribute('y', -dims.hh);
+      el.setAttribute('width', dims.hw * 2);
+      el.setAttribute('height', dims.hh * 2);
+      el.setAttribute('rx', dims.rx);
+      el.setAttribute('fill', node.color);
+      el.setAttribute('stroke', darkenColor(node.color, 0.15));
+      el.setAttribute('stroke-width', '2');
+      if (dims.type === 'dashrect') {
+        el.setAttribute('stroke-dasharray', '6,3');
+        el.setAttribute('stroke-width', '2.5');
+      }
+      break;
+
+    case "roundrect":
+      el = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+      el.setAttribute('x', -dims.hw);
+      el.setAttribute('y', -dims.hh);
+      el.setAttribute('width', dims.hw * 2);
+      el.setAttribute('height', dims.hh * 2);
+      el.setAttribute('rx', dims.rx);
+      el.setAttribute('fill', node.color);
+      el.setAttribute('stroke', darkenColor(node.color, 0.15));
+      el.setAttribute('stroke-width', '2');
+      break;
+
+    case "ellipse":
+      el = document.createElementNS('http://www.w3.org/2000/svg', 'ellipse');
+      el.setAttribute('rx', dims.rx);
+      el.setAttribute('ry', dims.ry);
+      el.setAttribute('fill', node.color);
+      el.setAttribute('stroke', darkenColor(node.color, 0.15));
+      el.setAttribute('stroke-width', '2');
+      break;
+
+    case "diamond": {
+      const pts = `0,${-dims.hh} ${dims.hw},0 0,${dims.hh} ${-dims.hw},0`;
+      el = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
+      el.setAttribute('points', pts);
+      el.setAttribute('fill', node.color);
+      el.setAttribute('stroke', darkenColor(node.color, 0.15));
+      el.setAttribute('stroke-width', '2');
+      break;
+    }
+
+    case "hexagon": {
+      const hr = dims.r;
+      const pts = [];
+      for (let i = 0; i < 6; i++) {
+        const a = Math.PI / 6 + i * Math.PI / 3; // flat-top hexagon
+        pts.push(`${(hr * Math.cos(a)).toFixed(1)},${(hr * Math.sin(a)).toFixed(1)}`);
+      }
+      el = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
+      el.setAttribute('points', pts.join(' '));
+      el.setAttribute('fill', node.color);
+      el.setAttribute('stroke', darkenColor(node.color, 0.15));
+      el.setAttribute('stroke-width', '2');
+      break;
+    }
+  }
+
+  if (el) {
+    el.setAttribute('class', 'shape');
+    el.setAttribute('filter', 'url(#shadow)');
+    g.appendChild(el);
+  }
+}
+
+function darkenColor(hex, amount) {
+  const num = parseInt(hex.slice(1), 16);
+  let r = (num >> 16) & 255;
+  let g = (num >> 8) & 255;
+  let b = num & 255;
+  r = Math.round(r * (1 - amount));
+  g = Math.round(g * (1 - amount));
+  b = Math.round(b * (1 - amount));
+  return `#${((r << 16) | (g << 8) | b).toString(16).padStart(6, '0')}`;
+}
+
+function render() {
+  const edgesLayer = document.getElementById('edges-layer');
+  const nodesLayer = document.getElementById('nodes-layer');
+  edgesLayer.innerHTML = '';
+  nodesLayer.innerHTML = '';
+
+  // Draw edges
+  const activeEdges = getActiveEdges();
+  activeEdges.forEach((edge, i) => {
+    if (!isEdgeVisible(edge)) return;
+    const style = getEdgeStyle(edge);
+    const path = calcEdgePath(edge);
+    if (!path) return;
+
+    const el = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    el.setAttribute('class', `edge edge-${i}`);
+    el.setAttribute('data-from', edge.from);
+    el.setAttribute('data-to', edge.to);
+    el.setAttribute('d', path);
+    el.setAttribute('fill', 'none');
+    el.setAttribute('stroke', style.color);
+    el.setAttribute('stroke-width', style.width);
+    el.setAttribute('opacity', style.opacity);
+    el.setAttribute('marker-end', `url(#${style.marker})`);
+    if (style.dash) el.setAttribute('stroke-dasharray', style.dash);
+
+    // Beta label for strong to_math edges
+    if (edge.type === 'to_math' && edge.beta && Math.abs(edge.beta) > 0.05) {
+      const from = nodeMap[edge.from];
+      const to = nodeMap[edge.to];
+      // Offset label above the curved path, extra offset for horizontal edges
+      const isHorizontal = Math.abs(to.y - from.y) < 50;
+      const yOffset = isHorizontal ? -35 : -12;
+      const lx = (from.x + to.x) / 2;
+      const ly = (from.y + to.y) / 2 + yOffset;
+      const txt = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+      txt.setAttribute('x', lx);
+      txt.setAttribute('y', ly);
+      txt.setAttribute('text-anchor', 'middle');
+      txt.setAttribute('font-size', '11');
+      txt.setAttribute('fill', edge.beta < 0 ? '#c0392b' : '#2c3e50');
+      txt.setAttribute('font-weight', '600');
+      txt.setAttribute('class', `edge edge-${i}`);
+      txt.setAttribute('data-from', edge.from);
+      txt.setAttribute('data-to', edge.to);
+      txt.textContent = (edge.beta > 0 ? '+' : '') + edge.beta.toFixed(3);
+      edgesLayer.appendChild(txt);
+    }
+
+    edgesLayer.appendChild(el);
+  });
+
+  // Draw nodes
+  nodes.forEach(node => {
+    // Hide PV1READ in noReadMode
+    if (noReadMode && node.id === 'PV1READ') return;
+    // Check if node is relevant in current view
+    const hasVisibleEdge = activeEdges.some(e => isEdgeVisible(e) && (e.from === node.id || e.to === node.id));
+    if (!hasVisibleEdge && currentView !== 'full') return;
+
+    const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+    g.setAttribute('class', 'node');
+    g.setAttribute('data-id', node.id);
+    g.setAttribute('transform', `translate(${node.x},${node.y})`);
+
+    // Draw the shape
+    drawShape(g, node);
+
+    // Multi-line text
+    const lines = node.label.split('\n');
+    lines.forEach((line, li) => {
+      const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+      text.setAttribute('text-anchor', 'middle');
+      text.setAttribute('dy', (li - (lines.length - 1) / 2) * 15 + 4);
+      text.setAttribute('fill', 'white');
+      text.setAttribute('font-size', node.r > 60 ? '14' : node.r > 48 ? '12.5' : '11');
+      text.setAttribute('font-weight', '700');
+      text.setAttribute('font-family', 'system-ui, sans-serif');
+      text.textContent = line;
+      g.appendChild(text);
+    });
+
+    // Events
+    g.addEventListener('mouseenter', (e) => {
+      const desc = getTooltip(node.id);
+      tooltip.style.display = 'block';
+      tooltip.innerHTML = desc.replace(/\n/g, '<br>');
+      tooltip.style.left = (e.clientX + 15) + 'px';
+      tooltip.style.top = (e.clientY - 10) + 'px';
+    });
+    g.addEventListener('mousemove', (e) => {
+      tooltip.style.left = (e.clientX + 15) + 'px';
+      tooltip.style.top = (e.clientY - 10) + 'px';
+    });
+    g.addEventListener('mouseleave', () => {
+      if (tooltip.dataset.pinned !== 'true') {
+        tooltip.style.display = 'none';
+      }
+    });
+    g.addEventListener('click', (e) => {
+      if (selectedNode === node.id) {
+        // Same node clicked again: cycle through modes
+        highlightMode++;
+        if (highlightMode > 2) {
+          // Third click: clear everything
+          highlightMode = 0;
+          selectedNode = null;
+          clearHighlight();
+          tooltip.style.display = 'none';
+          tooltip.dataset.pinned = '';
+          return;
+        }
+      } else {
+        // New node clicked: start at mode 1
+        selectedNode = node.id;
+        highlightMode = 1;
+      }
+      highlightNode(node.id, highlightMode);
+      // Keep tooltip pinned after click
+      const modeLabel = highlightMode === 1 ? ' [→ iedarbība]' : ' [→ iedarbība + ← ietekmētāji]';
+      const desc = getTooltip(node.id);
+      tooltip.style.display = 'block';
+      tooltip.innerHTML = desc.replace(/\n/g, '<br>') + '<br><i style="color:#aaa;">' + modeLabel + '</i>';
+      tooltip.style.left = (e.clientX + 15) + 'px';
+      tooltip.style.top = (e.clientY - 10) + 'px';
+      tooltip.dataset.pinned = 'true';
+    });
+
+    nodesLayer.appendChild(g);
+  });
+
+  // Click on empty SVG area clears selection
+  document.getElementById('dag').addEventListener('click', (e) => {
+    if (e.target.id === 'dag' || e.target.tagName === 'svg') {
+      selectedNode = null;
+      highlightMode = 0;
+      clearHighlight();
+      tooltip.style.display = 'none';
+      tooltip.dataset.pinned = '';
+    }
+  });
+}
+
+// Highlight node connections
+// mode 1: only outgoing edges (from id → ...)
+// mode 2: outgoing + incoming edges (... → id AND id → ...)
+function highlightNode(id, mode) {
+  document.querySelectorAll('.edge').forEach(el => {
+    const from = el.getAttribute('data-from');
+    const to = el.getAttribute('data-to');
+    let show = false;
+    if (mode === 1) {
+      // Only outgoing: edges WHERE this node is the source
+      show = (from === id);
+    } else {
+      // Both directions
+      show = (from === id || to === id);
+    }
+    if (show) {
+      el.classList.remove('dimmed');
+    } else {
+      el.classList.add('dimmed');
+    }
+  });
+
+  document.querySelectorAll('.node').forEach(el => {
+    const nid = el.getAttribute('data-id');
+    if (nid === id) {
+      el.classList.remove('dimmed');
+      return;
+    }
+    const ae = getActiveEdges();
+    let connected = false;
+    if (mode === 1) {
+      connected = ae.some(e => isEdgeVisible(e) && e.from === id && e.to === nid);
+    } else {
+      connected = ae.some(e =>
+        isEdgeVisible(e) && ((e.from === id && e.to === nid) || (e.to === id && e.from === nid))
+      );
+    }
+    if (connected) {
+      el.classList.remove('dimmed');
+    } else {
+      el.classList.add('dimmed');
+    }
+  });
+}
+
+function clearHighlight() {
+  document.querySelectorAll('.edge, .node').forEach(el => el.classList.remove('dimmed'));
+}
+
+function toggleNoRead() {
+  noReadMode = !noReadMode;
+  const btn = document.getElementById('btn-noread');
+  if (noReadMode) {
+    btn.classList.add('active');
+    btn.style.background = '#E67E22';
+    btn.style.color = 'white';
+  } else {
+    btn.classList.remove('active');
+    btn.style.background = 'white';
+    btn.style.color = '#E67E22';
+  }
+  selectedNode = null;
+  highlightMode = 0;
+  clearHighlight();
+  tooltip.style.display = 'none';
+  tooltip.dataset.pinned = '';
+  render();
+}
+
+function setView(view) {
+  currentView = view;
+  selectedNode = null;
+  highlightMode = 0;
+  document.querySelectorAll('.controls button').forEach(b => b.classList.remove('active'));
+  document.getElementById('btn-' + view).classList.add('active');
+  clearHighlight();
+  render();
+}
+
+render();
+</script>
+</body>
+</html>
